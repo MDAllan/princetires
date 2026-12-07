@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './live-test';
 
 /**
  * Broken-link crawl: gather every link on the homepage, then check that each

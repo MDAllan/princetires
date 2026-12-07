@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './live-test';
 import { blockAnalytics } from './helpers';
 
 /**
@@ -10,12 +10,6 @@ import { blockAnalytics } from './helpers';
  * tires on our own shelves. It all comes from snippets/pt-stock-state.liquid
  * and snippets/pt-lead-time.liquid.
  */
-
-// Shopify's CDN challenges the HeadlessChrome user agent.
-test.use({
-  userAgent:
-    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
-});
 
 const LEAD = /^(Ready today|Ready in 1–2 (business )?days|Order in|Sold out)( · (ask us for timing|call us for options))?$/;
 const COUNT = /\d+\s*\+|\d+ in stock|\d+ left|available|low stock|warehouse|supplier/i;

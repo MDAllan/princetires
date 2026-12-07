@@ -133,8 +133,8 @@ scheduled workflows from there. It has two independent jobs:
 
 | Job | Runs | Browsers |
 | --- | --- | --- |
-| **Playwright** (functional) | push to `main`, every PR, daily 06:00 UTC, manual | Chromium (manual run: pick `all` for Firefox + WebKit too) |
-| **Lighthouse budget** | push to `main`, daily, manual (untick to skip); on a PR only when it touches `scripts/lighthouse-budget*.mjs`, `tests/perf-baseline.json`, `package*.json` or the workflow | Google Chrome, mobile emulation |
+| **Playwright** (functional) | push to `main`, every PR, daily 13:17 UTC (7:17 AM Calgary), manual | Chromium (manual run: pick `all` for Firefox + WebKit too) |
+| **Lighthouse budget** | manual only (tick the box) | Google Chrome, mobile emulation |
 
 The Playwright job first runs a **preflight** (`tests/app-preflight.spec.ts`):
 it loads `https://app.princetires.ca/api/services` in the runner's browser and
@@ -249,7 +249,7 @@ Quick checklist:
 5. Open the report if anything failed: `npm run test:report`.
 
 > CI also runs the suite (Chromium) automatically on every push/PR and daily at
-> 06:00 UTC — but running locally first means you catch breakage before it ships.
+> 13:17 UTC (7:17 AM Calgary) — but running locally first means you catch breakage before it ships.
 
 ---
 

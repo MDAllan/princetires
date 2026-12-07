@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './live-test';
 
 /**
  * Product search: search for "tire" and verify results come back.

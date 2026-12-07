@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, Page } from './live-test';
 import { answerJobQuestions, ctl, expectStep, gotoTireProduct, guardWrites, next, sheet } from './booking-helpers';
 
 /**

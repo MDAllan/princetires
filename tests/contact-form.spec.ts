@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './live-test';
 import { SHOULD_SUBMIT_FORMS } from './helpers';
 
 /**

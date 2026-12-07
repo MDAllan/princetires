@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './live-test';
 import AxeBuilder from '@axe-core/playwright';
 import { addFirstProductToCart, firstProductUrl } from './helpers';
 

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './live-test';
 
 /**
  * Preflight: can THIS machine's browser reach the booking app?
