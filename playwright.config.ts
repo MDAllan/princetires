@@ -32,8 +32,10 @@ export default defineConfig({
     /* All page.goto('/...') calls are resolved against this base URL. */
     baseURL: process.env.PLAYWRIGHT_BASE_URL || 'https://princetires.ca',
 
-    /* Capture a trace on the first retry of a failing test. */
-    trace: 'on-first-retry',
+    /* Capture a trace on the first retry of a failing test. Never when the
+     * Shopify crawler signature is in use: a trace records request headers, and
+     * this public repo's reports can be downloaded by others. */
+    trace: process.env.SHOPIFY_SIGNATURE ? 'off' : 'on-first-retry',
 
     /* Screenshot only when a test fails. */
     screenshot: 'only-on-failure',

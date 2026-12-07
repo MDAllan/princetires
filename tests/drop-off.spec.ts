@@ -148,8 +148,16 @@ test.describe('Booking requests and drop-off', () => {
     const btn = await gotoTireProduct(page);
     const variantId = (await btn.getAttribute('data-variant-id')) as string;
     const handle = (await btn.getAttribute('data-product-handle')) as string;
-    const add = await page.request.post('/cart/add.js', { data: { id: Number(variantId), quantity: 1 } });
-    test.skip(!add.ok(), `could not add the tire to the cart (HTTP ${add.status()})`);
+    const status = await page.evaluate(
+      async (id) =>
+        (await fetch('/cart/add.js', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, quantity: 1 }),
+        })).status,
+      Number(variantId),
+    );
+    test.skip(status !== 200, `could not add the tire to the cart (HTTP ${status})`);
     await page.goto('/cart', { waitUntil: 'domcontentloaded' });
     const install = page.locator('.ptc__install-btn');
     await expect(install).toHaveAttribute('data-product-handle', handle);

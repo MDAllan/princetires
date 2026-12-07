@@ -18,6 +18,10 @@ name: Live site checks (princetires.ca)
 # reach checkout abort analytics beacons so bot sessions don't pollute
 # Shopify/GA conversion numbers.
 #
+# Shopify pass: the two SHOPIFY_SIGNATURE* secrets are a Crawler access signature
+# for princetires.ca. The current one EXPIRES 2027-03-07; after that, make a new
+# one in Shopify admin and replace both secrets (see tests/live-test.ts).
+#
 # Failure emails: GitHub emails the person who last changed the `cron:` line
 # below when a scheduled run fails (Settings → Notifications → Actions →
 # "Notify me: only failed workflows"). Public repos: GitHub pauses scheduled
@@ -98,10 +102,15 @@ jobs:
         if: ${{ !cancelled() && (success() || steps.preflight.outcome == 'failure') }}
         env:
           CHALLENGE: fail
+          SHOPIFY_SIGNATURE: ${{ secrets.SHOPIFY_SIGNATURE }}
+          SHOPIFY_SIGNATURE_INPUT: ${{ secrets.SHOPIFY_SIGNATURE_INPUT }}
         run: npx playwright test tests/drop-off.spec.ts -g "real schedule|start to finish" --project=chromium --workers=1 --reporter=list
 
       - name: Run Playwright
         if: ${{ !cancelled() && (success() || steps.preflight.outcome == 'failure' || steps.booking.outcome == 'failure') }}
+        env:
+          SHOPIFY_SIGNATURE: ${{ secrets.SHOPIFY_SIGNATURE }}
+          SHOPIFY_SIGNATURE_INPUT: ${{ secrets.SHOPIFY_SIGNATURE_INPUT }}
         run: |
           if [ "${{ github.event_name == 'workflow_dispatch' && inputs.browsers == 'all' }}" = "true" ]; then
             npx playwright test --workers=1 --grep-invert @preflight
