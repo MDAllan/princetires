@@ -27,8 +27,9 @@ Prince Tires storefront, built on a 100% free stack:
 | `tests/quote-form.spec.ts` | `/pages/wheel-quote` and `/pages/wheel-package` render the package builder with priced packages (the old quote form was retired 2026-10-29) |
 | `tests/quote-button.spec.ts` | The staff/wholesale "Send a quote" button never shows to the public |
 | `tests/road-force-balancing.spec.ts` | Road force page, `?service=road_force_balancing` deep link, NE-only shop pin |
-| `tests/road-hazard-addon.spec.ts` | Protection Plan add-on: brand-gated, price, nudge |
-| `tests/drop-off.spec.ts` | "Drop off for the day" in the tire modal, cart and package builder; **every booking POST is mocked** and any other write, to any host, that isn't the price check / cart / analytics is aborted |
+| `tests/road-hazard-addon.spec.ts` | Protection Plan (offered on every brand, price, total) and the required old-tires question |
+| `tests/stock-wording.spec.ts` | Customers see a lead time only, never a count or a supplier |
+| `tests/drop-off.spec.ts` | Booking requests start to finish (service, tire, cart, package), drop-off, and one unmocked check that the booking app answers. **Nothing is sent**: see `guardWrites` in `tests/booking-helpers.ts` |
 | `tests/accessibility.spec.ts` | axe-core on homepage, product, cart, checkout — report-only unless `A11Y_STRICT=1` |
 | `tests/broken-links.spec.ts` | Crawls homepage links and asserts none return 4xx/5xx |
 | `tests/app-preflight.spec.ts` | `@preflight`: the booking app answers this machine's browser (no Vercel bot checkpoint) |

@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
+import { ctl, expectStep, guardWrites, next, sheet } from './booking-helpers';
 
 /**
  * Road force balancing (live site) — Edmonton Trail NE only.
@@ -9,12 +10,12 @@ import { test, expect } from '@playwright/test';
  *
  *   1. the service page exists and its CTA deep-links the booking page with
  *      the service slug (the one rule that keeps breaking — see the booking skill)
- *   2. /pages/booking?service=road_force_balancing pre-selects the tile, shows
- *      the "Edmonton Trail NE only" badge, and offers ONLY the NE location card
- *   3. picking a plain service again (balancing) restores both location cards
+ *   2. /pages/booking?service=road_force_balancing opens the booking popup with
+ *      Edmonton Trail picked and 42 Ave switched off, and says why
+ *   3. the +$20/tire upgrade does the same when ticked, and undoes it
  *
  * If the shop names change, update NE_NAME / SW_NAME. If NE stops being
- * bookable online, test 2 expects the note instead of a card.
+ * bookable online, the form shows a call-us note instead of the shop picker.
  */
 
 const SERVICE_PAGE = '/pages/road-force-balancing';
@@ -47,53 +48,61 @@ test.describe('Road force balancing — NE only', () => {
     await expect(page.locator('footer a[href="/pages/road-force-balancing"]')).toHaveCount(1);
   });
 
-  test('booking page deep link pre-selects the tile and pins the shop to Edmonton Trail', async ({ page }) => {
-    await page.goto(BOOKING_DEEP_LINK, { waitUntil: 'domcontentloaded' });
-    const tile = page.locator('.bp-other-chip[data-bp-svc="road_force_balancing"]');
-    await expect(tile).toBeVisible({ timeout: 15_000 });
-    await expect(tile).toHaveClass(/bp-other-chip--active/);
-    await expect(tile.locator('.bp-other-chip__badge')).toContainText(/Edmonton Trail/i);
-    // Next is enabled straight from the deep link.
-    await expect(page.locator('#bp-next-1')).toBeEnabled();
+  test.beforeEach(async ({ page }) => { await guardWrites(page); });
 
-    // Location picker: only the NE card, plus the note saying why.
-    const loc = page.locator('#bp-loc');
-    await expect(loc).toBeVisible();
-    const cards = loc.locator('.bp-loc-card');
-    await expect(cards).toHaveCount(1);
-    await expect(cards.first()).toContainText(NE_NAME);
-    await expect(cards.first()).toHaveClass(/bp-loc-card--active/);
-    await expect(page.locator('#bp-loc-note')).toContainText(/only available at our Edmonton Trail/i);
+  const open = async (page: Page, slug: string) => {
+    await page.goto(`/pages/booking?service=${slug}`, { waitUntil: 'domcontentloaded' });
+    await expectStep(page, 'Pick a time');
+  };
+  const upgrade = (page: Page) => ctl(page, 'add', 'addon_road_force');
+  const expectOnlyNE = async (page: Page) => {
+    await expect(ctl(page, 'shop', 'ne')).toHaveAttribute('aria-checked', 'true');
+    await expect(ctl(page, 'shop', 'ne')).toContainText(NE_NAME);
+    await expect(ctl(page, 'shop', 'sw')).toHaveAttribute('aria-disabled', 'true');
+    await expect(sheet(page)).toContainText(/Road force balancing is done at our Edmonton Trail.* shop/);
+  };
+
+  test('the deep link opens on road force and pins the shop to Edmonton Trail', async ({ page }) => {
+    await page.goto(BOOKING_DEEP_LINK, { waitUntil: 'domcontentloaded' });
+    await toTime(page);
+    await expect(page.locator('.rd-summary__ctx:visible').first()).toContainText(/road force/i);
+    await expectOnlyNE(page);
   });
 
-  test('the road force upgrade is offered on a non-install job and pins the shop when ticked', async ({ page }) => {
-    await page.goto('/pages/booking?service=rotation', { waitUntil: 'domcontentloaded' });
-    const loc = page.locator('#bp-loc');
-    await expect(loc.locator('.bp-loc-card')).toHaveCount(2, { timeout: 15_000 });
-    await page.locator('#bp-next-1').click();
-    const row = page.locator('#bp-addons .bk-addon').filter({ hasText: /road force/i });
-    await expect(row).toBeVisible({ timeout: 15_000 });
-    await expect(row.locator('.bk-addon-note')).toContainText(NE_NAME);
-    // Tick via the real change event (checkbox-in-<label> click double-toggles).
-    await row.locator('input[type="checkbox"]').evaluate((el: HTMLInputElement) => {
-      el.checked = true;
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    await expect(loc.locator('.bp-loc-card')).toHaveCount(1);
-    await expect(loc.locator('.bp-loc-card').first()).toContainText(NE_NAME);
-    await expect(page.locator('#bp-loc-note')).toContainText(/only available at our Edmonton Trail/i);
-    await expect(page.locator('#bp-price-note')).toContainText(/road force/i);
+  test('the $20 upgrade is offered on a rotation and pins the shop when ticked', async ({ page }) => {
+    await open(page, 'rotation');
+    await expect(upgrade(page)).toContainText('+$20/tire');
+    await expect(upgrade(page)).toContainText(/Edmonton Trail.* only/);
+    await expect(ctl(page, 'shop', 'sw')).not.toHaveAttribute('aria-disabled', 'true');
+    await upgrade(page).click();
+    await expect(upgrade(page)).toHaveAttribute('aria-checked', 'true');
+    await expectOnlyNE(page);
   });
 
-  test('switching back to a plain service restores both shops', async ({ page }) => {
-    await page.goto(BOOKING_DEEP_LINK, { waitUntil: 'domcontentloaded' });
-    const loc = page.locator('#bp-loc');
-    await expect(loc.locator('.bp-loc-card')).toHaveCount(1, { timeout: 15_000 });
-    await page.locator('.bp-other-chip[data-bp-svc="balancing"]').click();
-    const cards = loc.locator('.bp-loc-card');
-    await expect(cards).toHaveCount(2);
-    await expect(cards.filter({ hasText: SW_NAME })).toHaveCount(1);
-    await expect(cards.filter({ hasText: NE_NAME })).toHaveCount(1);
-    await expect(page.locator('#bp-loc-note')).toBeHidden();
+  test('the upgrade is not offered on a plain balance, and both shops are open', async ({ page }) => {
+    // Balance + upgrade would cost more than road force on its own.
+    await page.goto('/pages/booking?service=balancing', { waitUntil: 'domcontentloaded' });
+    await expect(sheet(page)).toBeVisible({ timeout: 15_000 });
+    await expect(upgrade(page)).toHaveCount(0);
+    await toTime(page);
+    await expect(upgrade(page)).toHaveCount(0);
+    for (const s of ['sw', 'ne']) await expect(ctl(page, 'shop', s)).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(ctl(page, 'shop', 'sw')).toContainText(SW_NAME);
+  });
+
+  test('unticking the upgrade opens both shops again', async ({ page }) => {
+    await open(page, 'rotation');
+    await upgrade(page).click();
+    await expectOnlyNE(page);
+    await upgrade(page).click();
+    await expect(ctl(page, 'shop', 'sw')).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(sheet(page)).not.toContainText(/Road force balancing is done at our/);
   });
 });
+
+/** Services that ask about the job first have one more step before the time. */
+async function toTime(page: Page) {
+  await expect(sheet(page)).toBeVisible({ timeout: 15_000 });
+  if (await sheet(page).getByRole('heading', { name: 'Your job', exact: true }).count()) await next(page).click();
+  await expectStep(page, 'Pick a time');
+}

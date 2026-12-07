@@ -1,129 +1,59 @@
 import { test, expect, Page } from '@playwright/test';
+import { answerJobQuestions, ctl, expectStep, gotoTireProduct, guardWrites, next, sheet } from './booking-helpers';
 
 /**
- * Protection Plan booking add-on (live site) — formerly "Road Hazard Protection".
+ * Protection Plan add-on and the old-tires question (live site).
+ * Rewritten 2026-12-07 for the one booking form (pt-book.js).
  *
- * A per-tire add-on offered in the product booking modal, BRAND-GATED to an admin
- * allowlist (Kumho / Rotalla / Radar / Haida) and hidden on every other brand.
- * Currently a single 1-year term (10% of tire price, $12 floor / $50 cap), so the
- * modal shows no term dropdown. If a customer continues past the add-ons step
- * without it, a one-time "add protection?" nudge appears.
- *
- * If the rate changes, update UNIT; if the allowlist changes, update ALLOWED /
- * NON_ALLOWED.
+ * The plan is offered on EVERY tire brand (owner, 2026-11-14): one 12-month
+ * term at 10% of the tire price, $12 to $50 per tire. The old pop-up nudge is
+ * gone with the old form. If the rate changes, update RATE.
  */
 
 const RATE = { percent: 10, min: 12, max: 50 };
-const ALLOWED_BRAND = 'Kumho';
-const NON_ALLOWED_BRAND = 'Michelin';
+const PLAN = 'addon_road_hazard';
+const money = (s: string) => parseFloat(s.replace(/[^\d.]/g, ''));
+const total = (page: Page) => page.locator('.rd-summary__line--total:visible > span').last();
 
-function expectedUnit(tirePrice: number): number {
-  return Math.min(RATE.max, Math.max(RATE.min, (tirePrice * RATE.percent) / 100));
-}
-function fmtUnit(amt: number): string {
-  return amt % 1 === 0 ? amt.toFixed(0) : amt.toFixed(2);
-}
-
-async function findTireByVendor(page: Page, vendor: string): Promise<string | null> {
-  await page.goto(`/search?q=${encodeURIComponent(vendor)}`, { waitUntil: 'domcontentloaded' });
-  const hrefs: string[] = await page
-    .locator('a[href*="/products/"]')
-    .evaluateAll((els) =>
-      Array.from(
-        new Set(
-          els
-            .map((e) => (e as HTMLAnchorElement).getAttribute('href'))
-            .filter((h): h is string => !!h)
-            .map((h) => h.split('?')[0]),
-        ),
-      ),
-    );
-  for (const href of hrefs.slice(0, 10)) {
-    await page.goto(href, { waitUntil: 'domcontentloaded' });
-    const btn = page.locator('[onclick*="openBookingModal"][data-vendor][data-tire-price]').first();
-    if ((await btn.count()) === 0) continue;
-    const v = ((await btn.getAttribute('data-vendor')) || '').trim().toLowerCase();
-    if (v === vendor.toLowerCase()) return href;
-  }
-  return null;
-}
-
-async function openModal(page: Page): Promise<number> {
-  const btn = page.locator('[onclick*="openBookingModal"][data-vendor][data-tire-price]').first();
-  const cents = parseInt((await btn.getAttribute('data-tire-price')) || '0', 10);
-  await btn.scrollIntoViewIfNeeded();
+async function openTire(page: Page, brand: string): Promise<number> {
+  const btn = await gotoTireProduct(page, `/search?q=${brand}&type=product`);
+  expect(((await btn.getAttribute('data-vendor')) || '').toLowerCase()).toBe(brand.toLowerCase());
+  const price = Number(await btn.getAttribute('data-tire-price')) / 100;
   await btn.click();
-  return cents / 100;
+  await expectStep(page, 'Your job');
+  return price;
 }
 
-test.describe('Protection Plan add-on (brand-gated, 1-year)', () => {
-  test(`shows on an allowed brand (${ALLOWED_BRAND}) as a single 1-year plan and rolls into the total`, async ({
-    page,
-  }) => {
-    const url = await findTireByVendor(page, ALLOWED_BRAND);
-    expect(url, `no bookable ${ALLOWED_BRAND} tire found`).toBeTruthy();
-    const tirePrice = await openModal(page);
+test.describe('Protection Plan and old tires', () => {
+  test.beforeEach(async ({ page }) => { await guardWrites(page); });
 
-    const row = page.locator('#bk-custom-addons .bk-addon').filter({ hasText: 'Protection Plan' });
-    await expect(row).toBeVisible({ timeout: 15_000 });
-    await page.waitForTimeout(1200); // let async saved-vehicle/services loads settle the layout
-
-    // Single term → no dropdown; price = 10% clamped.
-    await expect(row.locator('select.bk-addon-term')).toHaveCount(0);
-    await expect(row.locator('.bk-addon-price')).toHaveText(`+$${fmtUnit(expectedUnit(tirePrice))}/tire`);
-
-    const totalRow = page.locator('#bk-order-total-row');
-    const num = (s: string) => parseFloat(s.replace(/[^\d.]/g, ''));
-    const before = num(await totalRow.innerText());
-    // Tick via the real change event (avoids the checkbox-in-<label> synthetic
-    // double-toggle) — this is the same handler a user's click fires.
-    await row.locator('input[type="checkbox"]').evaluate((el: HTMLInputElement) => {
-      el.checked = true;
-      el.dispatchEvent(new Event('change', { bubbles: true }));
+  for (const brand of ['Kumho', 'Michelin']) {
+    test(`the plan is offered on ${brand} at the right price and adds to the total`, async ({ page }) => {
+      const price = await openTire(page, brand);
+      const unit = Math.min(RATE.max, Math.max(RATE.min, (price * RATE.percent) / 100));
+      const row = ctl(page, 'add', PLAN);
+      await expect(row).toContainText('Protection Plan (12 months)');
+      await expect(row).toHaveAttribute('aria-checked', 'false');
+      expect(money(await row.locator('.ptb-add__p').innerText())).toBeCloseTo(unit, 1);
+      const before = money(await total(page).innerText());
+      await row.click();
+      await expect(row).toHaveAttribute('aria-checked', 'true');
+      // Default is a set of 4; the total includes 5% GST.
+      await expect.poll(async () => money(await total(page).innerText()) - before).toBeCloseTo(unit * 4 * 1.05, 0);
     });
+  }
 
-    const orderLines = page.locator('#bk-order-lines');
-    await expect(orderLines).toContainText('Protection Plan (1 year)');
-    const m = (await orderLines.innerText()).match(/Protection Plan \(1 year\) × (\d+)\s*\+\$([\d.]+)/);
-    expect(m, 'protection-plan order line not found').toBeTruthy();
-    expect(m![2]).toBe((expectedUnit(tirePrice) * parseInt(m![1], 10)).toFixed(2));
-    expect(num(await totalRow.innerText())).toBeGreaterThan(before);
-  });
-
-  test(`is hidden on a non-allowed brand (${NON_ALLOWED_BRAND})`, async ({ page }) => {
-    const url = await findTireByVendor(page, NON_ALLOWED_BRAND);
-    test.skip(!url, `no bookable ${NON_ALLOWED_BRAND} tire found`);
-    await openModal(page);
-    await page.waitForTimeout(2500);
-    await expect(
-      page.locator('#bk-custom-addons .bk-addon').filter({ hasText: 'Protection Plan' }),
-    ).toHaveCount(0);
-  });
-
-  test(`nudges before continuing when the plan is left unticked (${ALLOWED_BRAND})`, async ({ page }) => {
-    const url = await findTireByVendor(page, ALLOWED_BRAND);
-    expect(url, `no bookable ${ALLOWED_BRAND} tire found`).toBeTruthy();
-    await openModal(page);
-    await expect(
-      page.locator('#bk-custom-addons .bk-addon').filter({ hasText: 'Protection Plan' }),
-    ).toBeVisible({ timeout: 15_000 });
-    await page.waitForTimeout(1200); // let the modal settle before clicking Continue
-
-    // The nudge must NOT be showing yet — only after the customer tries to continue.
-    const nudge = page.locator('#bk-upsell-nudge');
-    await expect(nudge).toBeHidden();
-
-    // The required old-tires question (live since 2026-10-27) blocks Continue
-    // until it is answered, so answer it first. Guarded so the test also
-    // passes against a theme that predates the question.
-    const keepOld = page.locator('#bk-oldtires input[value="keep"]');
-    if (await keepOld.count()) await keepOld.check({ force: true });
-
-    // Continue without ticking → the nudge appears with the real price.
-    await page.locator('#bk-step1-cta').click({ force: true });
-    await expect(nudge).toBeVisible();
-    await expect(nudge.locator('#bk-nudge-price')).not.toHaveText('+$0/tire');
-    await expect(nudge).toContainText('Protection Plan');
-    await expect(nudge.locator('#bk-nudge-add')).toBeVisible();
+  test('cannot continue until the old-tires question is answered', async ({ page }) => {
+    await openTire(page, 'Kumho');
+    await expect(ctl(page, 'old')).toHaveCount(2);
+    for (const v of ['keep', 'dispose']) await expect(ctl(page, 'old', v)).toHaveAttribute('aria-checked', 'false');
+    await next(page).click();
+    const err = sheet(page).getByText('Please choose what we should do with your old tires.').first();
+    await expect(err).toBeVisible();
+    await expectStep(page, 'Your job');
+    await answerJobQuestions(page);
+    await expect(sheet(page).locator('[data-ptb-old] .rd-field__error')).toHaveCount(0);
+    await next(page).click();
+    await expectStep(page, 'Pick a time');
   });
 });
