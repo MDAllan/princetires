@@ -15,13 +15,15 @@ const PLAN = 'addon_road_hazard';
 const money = (s: string) => parseFloat(s.replace(/[^\d.]/g, ''));
 const total = (page: Page) => page.locator('.rd-summary__line--total:visible > span').last();
 
-async function openTire(page: Page, brand: string): Promise<number> {
+async function openTire(page: Page, brand: string): Promise<{ price: number; qty: number }> {
   const btn = await gotoTireProduct(page, `/search?q=${brand}&type=product`);
   expect(((await btn.getAttribute('data-vendor')) || '').toLowerCase()).toBe(brand.toLowerCase());
   const price = Number(await btn.getAttribute('data-tire-price')) / 100;
+  // A set of 4, or fewer when only 1 to 3 are left (0 = no cap).
+  const max = Number(await btn.getAttribute('data-max-qty')) || 0;
   await btn.click();
   await expectStep(page, 'Your job');
-  return price;
+  return { price, qty: max > 0 && max < 4 ? max : 4 };
 }
 
 test.describe('Protection Plan and old tires', () => {
@@ -29,7 +31,7 @@ test.describe('Protection Plan and old tires', () => {
 
   for (const brand of ['Kumho', 'Michelin']) {
     test(`the plan is offered on ${brand} at the right price and adds to the total`, async ({ page }) => {
-      const price = await openTire(page, brand);
+      const { price, qty } = await openTire(page, brand);
       const unit = Math.min(RATE.max, Math.max(RATE.min, (price * RATE.percent) / 100));
       const row = ctl(page, 'add', PLAN);
       await expect(row).toContainText('Protection Plan (12 months)');
@@ -38,8 +40,8 @@ test.describe('Protection Plan and old tires', () => {
       const before = money(await total(page).innerText());
       await row.click();
       await expect(row).toHaveAttribute('aria-checked', 'true');
-      // Default is a set of 4; the total includes 5% GST.
-      await expect.poll(async () => money(await total(page).innerText()) - before).toBeCloseTo(unit * 4 * 1.05, 0);
+      // The total includes 5% GST.
+      await expect.poll(async () => money(await total(page).innerText()) - before).toBeCloseTo(unit * qty * 1.05, 0);
     });
   }
 
