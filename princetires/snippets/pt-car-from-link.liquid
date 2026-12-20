@@ -1,0 +1,78 @@
+{% doc %}
+  Remembers the customer's car when they arrive from a link that names it
+  (2026-12-05: the road force report in the staff app, app.princetires.ca/road-force/...).
+
+  Reads ?pt_year=2019&pt_make=Ford&pt_model=F-150 (optional &pt_trim=XLT and
+  &pt_size=LT275/65R18) on any page. When every value passes the checks it
+  saves the car under localStorage `pt-tire-search-vehicle`, the same key and
+  shape the tire search, research strip and wheel search already save and
+  read (year as text, trim '' when none, tireSize + sizes[] when a size came).
+  Then the pt_ params are removed from the address bar (history.replaceState),
+  good or bad, so a shared or bookmarked page never carries them.
+
+  Checks (anything else = nothing saved):
+    year           4 digits, 1980 to next year
+    make/model/trim at most 40 characters: letters, digits, spaces, - . /
+    size           225/65R17, LT275/65R18 or 35x12.50R20
+
+  Writes only to localStorage; never touches the page's HTML. Must run before
+  pt-rim-route (which can redirect /collections/tires before paint), so it is
+  rendered just above it, early in <head>, from layout/theme.liquid.
+
+  @example
+  {% render 'pt-car-from-link' %}
+{% enddoc %}
+<script>
+  (function () {
+    var KEYS = ['pt_year', 'pt_make', 'pt_model', 'pt_trim', 'pt_size'];
+    var STORAGE_KEY = 'pt-tire-search-vehicle';
+    var WORD = /^[A-Za-z0-9 .\/-]{1,40}$/;
+    var SIZE = /^(?:(?:LT)?\d{3}\/\d{2}R\d{2}|\d{2}x\d{1,2}\.\d{2}R\d{2})$/;
+
+    function clean(v) {
+      return typeof v === 'string' ? v.replace(/\s+/g, ' ').replace(/^ | $/g, '') : '';
+    }
+
+    /* The car in these params, or null. Pure: no page, no storage. */
+    function parse(params, thisYear) {
+      var year = clean(params.get('pt_year'));
+      var make = clean(params.get('pt_make'));
+      var model = clean(params.get('pt_model'));
+      var trim = clean(params.get('pt_trim'));
+      var size = clean(params.get('pt_size'));
+      if (!/^\d{4}$/.test(year)) return null;
+      var y = Number(year);
+      if (y < 1980 || y > thisYear + 1) return null;
+      if (!WORD.test(make) || !WORD.test(model)) return null;
+      if (trim && !WORD.test(trim)) return null;
+      if (size && !SIZE.test(size)) return null;
+      var car = { year: year, make: make, model: model, trim: trim };
+      if (size) {
+        car.tireSize = size;
+        car.sizes = [size];
+      }
+      return car;
+    }
+
+    function run(win) {
+      var params;
+      try { params = new URLSearchParams(win.location.search); } catch (e) { return null; }
+      var present = KEYS.some(function (k) { return params.has(k); });
+      if (!present) return null;
+      var car = parse(params, new Date().getFullYear());
+      if (car) {
+        car.savedAt = new Date().toISOString();
+        try { win.localStorage.setItem(STORAGE_KEY, JSON.stringify(car)); } catch (e) {}
+      }
+      KEYS.forEach(function (k) { params.delete(k); });
+      var qs = params.toString();
+      try {
+        win.history.replaceState(win.history.state, '', win.location.pathname + (qs ? '?' + qs : '') + win.location.hash);
+      } catch (e) {}
+      return car;
+    }
+
+    window.PTCarFromLink = { parse: parse, run: run };
+    run(window);
+  })();
+</script>
